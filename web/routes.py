@@ -293,12 +293,16 @@ async def form_page(request: Request):
 
     today_str = now_sa.strftime("%Y-%m-%d")
     tomorrow_str = (now_sa + timedelta(days=1)).strftime("%Y-%m-%d")
+    today_disp = now_sa.strftime("%d-%m-%Y")
+    tomorrow_disp = (now_sa + timedelta(days=1)).strftime("%d-%m-%Y")
     time_str = now_sa.strftime("%H:%M")
     ampm_str = "AM" if now_sa.hour < 12 else "PM"
 
     context = {
         "today_str": today_str,
         "tomorrow_str": tomorrow_str,
+        "today_disp": today_disp,
+        "tomorrow_disp": tomorrow_disp,
         "time_str": time_str,
         "ampm_str": ampm_str,
     }
