@@ -27,11 +27,23 @@ from db.database import (
     record_user_activity_sync,
     get_latest_code_for_user_sync,
     get_all_saved_reports_sync,
+    get_bot_setting_sync,
+    set_bot_setting_sync,
+    log_audit,
     ADMIN_TELEGRAM_ID,
     ADMIN_USERNAME,
 )
 
 logger = logging.getLogger(__name__)
+
+
+def _is_bot_admin(user_tg_id: str, user_name: str) -> bool:
+    """Check if the Telegram user is a configured bot admin."""
+    clean_id = str(user_tg_id or "").strip()
+    clean_name = str(user_name or "").lstrip("@").strip().lower()
+    return (clean_id == ADMIN_TELEGRAM_ID) or (
+        bool(clean_name) and clean_name in [u.lower() for u in ADMIN_USERNAMES]
+    )
 
 
 async def reply_safe(message, text: str, reply_markup=None, parse_mode: str = "HTML"):
@@ -107,7 +119,11 @@ async def start(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
 
         admin_msg = (
             f"👑 <b>مرحباً بك يا مدير النظام (@{ADMIN_USERNAME})</b>\n\n"
-            f"لديك صلاحيات إدارية كاملة لإدارة البوت والموافقة على المستخدمين واستعراض كافة السجلات."
+            f"لديك صلاحيات إدارية كاملة لإدارة البوت والموافقة على المستخدمين واستعراض كافة السجلات.\n\n"
+            f"🛠️ <b>أوامر إدارة هوية البوت (للأدمن فقط):</b>\n"
+            f"• <code>/setname الاسم الجديد</code> — لتغيير اسم البوت\n"
+            f"• <code>/setdesc الوصف الجديد</code> — لتغيير وصف البوت (ما يفعله البوت)\n"
+            f"• <code>/setshortdesc النبذة المختصرة</code> — لتغيير النبذة في ملف البوت"
         )
         await reply_safe(update.message, admin_msg, reply_markup=keyboard)
         await reply_safe(update.message, "⚙️ <b>لوحة التحكم والإدارة:</b>", reply_markup=inline_admin)
@@ -560,3 +576,93 @@ async def handle_text_menu(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> No
             "• نقل السجلات إلى سلة المحذوفات أو استرجاعها."
         )
         await reply_safe(update.message, msg, reply_markup=keyboard)
+
+
+# ── Admin Bot Profile Commands (/setname, /setdesc, /setshortdesc) ────────────
+async def _update_bot_profile_field(
+    update: Update,
+    ctx: ContextTypes.DEFAULT_TYPE,
+    *,
+    setting_key: str,
+    default_val: str,
+    label: str,
+    cmd_name: str,
+    apply_fn,
+) -> None:
+    if not update.message or not update.message.from_user:
+        return
+
+    user = update.message.from_user
+    user_tg_id = str(user.id).strip()
+    user_name = (user.username or "").lstrip("@").strip()
+
+    if not _is_bot_admin(user_tg_id, user_name):
+        await reply_safe(update.message, "⛔ <b>عذراً، هذا الأمر متاح لإدارة البوت فقط.</b>")
+        return
+
+    raw_text = update.message.text or ""
+    parts = raw_text.split(None, 1)
+    new_val = parts[1].strip() if len(parts) > 1 else ""
+
+    if not new_val:
+        current_val = get_bot_setting_sync(setting_key, default_val)
+        await reply_safe(
+            update.message,
+            f"ℹ️ <b>{label} الحالي:</b>\n<code>{current_val}</code>\n\n"
+            f"لتغييره أرسل:\n<code>/{cmd_name} النص الجديد</code>",
+        )
+        return
+
+    try:
+        await apply_fn(new_val)
+        set_bot_setting_sync(setting_key, new_val)
+        log_audit(None, f"ADMIN_BOT_{setting_key.upper()}", f"Admin @{user_name or user_tg_id} updated {setting_key}")
+        await reply_safe(
+            update.message,
+            f"✅ <b>تم تحديث {label} بنجاح!</b>\n\n"
+            f"القيمة الجديدة:\n<code>{new_val}</code>",
+        )
+    except Exception as e:
+        logger.error(f"Failed to update {setting_key}: {e}")
+        await reply_safe(update.message, f"❌ تعذر التحديث: <code>{e}</code>")
+
+
+async def set_bot_name_cmd(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
+    """Admin-only command to change the Telegram bot display name."""
+    await _update_bot_profile_field(
+        update,
+        ctx,
+        setting_key="bot_name",
+        default_val="ShetyBot",
+        label="اسم البوت",
+        cmd_name="setname",
+        apply_fn=lambda v: ctx.bot.set_my_name(name=v),
+    )
+
+
+async def set_bot_desc_cmd(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
+    """Admin-only command to change the Telegram bot description."""
+    default_desc = "بوت الإجازات المرضية _ لتفعيل تواصل مع \nالإدارة:@RE_i1i\nالمشرف:@WS2030W"
+    await _update_bot_profile_field(
+        update,
+        ctx,
+        setting_key="bot_description",
+        default_val=default_desc,
+        label="وصف البوت (Description)",
+        cmd_name="setdesc",
+        apply_fn=lambda v: ctx.bot.set_my_description(description=v),
+    )
+
+
+async def set_bot_short_desc_cmd(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
+    """Admin-only command to change the Telegram bot short description (About)."""
+    default_short = "بوت الإجازات المرضية _ لتفعيل تواصل مع الإدارة:@RE_i1i المشرف:@WS2030W"
+    await _update_bot_profile_field(
+        update,
+        ctx,
+        setting_key="bot_short_description",
+        default_val=default_short,
+        label="النبذة المختصرة (About)",
+        cmd_name="setshortdesc",
+        apply_fn=lambda v: ctx.bot.set_my_short_description(short_description=v),
+    )

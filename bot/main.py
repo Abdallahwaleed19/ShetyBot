@@ -17,11 +17,13 @@ from telegram.request import HTTPXRequest
 from telegram.error import NetworkError, TimedOut, Conflict, RetryAfter
 
 from config import BOT_TOKEN, PROXY_URL, BASE_DIR
+from db.database import get_bot_setting_sync
 
 from bot.handlers import (
     start, handle_webapp_data, verify,
     edit_report, my_report, handle_callback,
     handle_text_menu,
+    set_bot_name_cmd, set_bot_desc_cmd, set_bot_short_desc_cmd,
 )
 
 logging.basicConfig(
@@ -98,15 +100,22 @@ async def post_init(app) -> None:
             "Run ngrok/cloudflared then add WEBAPP_URL=https://xxxx.ngrok.io to .env"
         )
 
-    # Set bot bio and description
+    # Set bot name, bio and description (persisted in DB so admin changes survive restarts)
     try:
-        bio_desc = "بوت الإجازات المرضية _ لتفعيل تواصل مع \nالإدارة:@RE_i1i\nالمشرف:@WS2030W"
-        short_desc = "بوت الإجازات المرضية _ لتفعيل تواصل مع الإدارة:@RE_i1i المشرف:@WS2030W"
+        default_name = "ShetyBot"
+        default_desc = "بوت الإجازات المرضية _ لتفعيل تواصل مع \nالإدارة:@RE_i1i\nالمشرف:@WS2030W"
+        default_short = "بوت الإجازات المرضية _ لتفعيل تواصل مع الإدارة:@RE_i1i المشرف:@WS2030W"
+
+        bot_name = get_bot_setting_sync("bot_name", default_name)
+        bio_desc = get_bot_setting_sync("bot_description", default_desc)
+        short_desc = get_bot_setting_sync("bot_short_description", default_short)
+
+        await app.bot.set_my_name(name=bot_name)
         await app.bot.set_my_description(description=bio_desc)
         await app.bot.set_my_short_description(short_description=short_desc)
-        logger.info("Bot bio and description set successfully.")
+        logger.info("Bot name, bio and description set successfully.")
     except Exception as e:
-        logger.warning(f"Could not set bot bio: {e}")
+        logger.warning(f"Could not set bot profile: {e}")
 
 
 def main() -> None:
@@ -135,11 +144,14 @@ def main() -> None:
                 .build()
             )
 
-            app.add_handler(CommandHandler("start",    start))
-            app.add_handler(CommandHandler("menu",     start))
-            app.add_handler(CommandHandler("verify",   verify))
-            app.add_handler(CommandHandler("edit",     edit_report))
-            app.add_handler(CommandHandler("myreport", my_report))
+            app.add_handler(CommandHandler("start",        start))
+            app.add_handler(CommandHandler("menu",         start))
+            app.add_handler(CommandHandler("verify",       verify))
+            app.add_handler(CommandHandler("edit",         edit_report))
+            app.add_handler(CommandHandler("myreport",     my_report))
+            app.add_handler(CommandHandler("setname",      set_bot_name_cmd))
+            app.add_handler(CommandHandler("setdesc",      set_bot_desc_cmd))
+            app.add_handler(CommandHandler("setshortdesc", set_bot_short_desc_cmd))
             app.add_handler(CallbackQueryHandler(handle_callback))
             app.add_handler(MessageHandler(filters.StatusUpdate.WEB_APP_DATA, handle_webapp_data))
             app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_text_menu))

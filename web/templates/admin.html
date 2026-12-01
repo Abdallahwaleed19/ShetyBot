@@ -282,7 +282,8 @@
         <h1 style="font-size:22px;font-weight:800">🔐 لوحة الإدارة الشاملة — صحتي</h1>
         <div class="admin-badge">👑 الأدمن: @{{ admin_username }} ({{ admin_email }})</div>
       </div>
-      <div style="display:flex;gap:10px;align-items:center">
+      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+        <button class="btn btn-copy" onclick="openBotProfileModal()">🤖 هوية البوت (الاسم والوصف)</button>
         <a href="/form" target="_blank" class="btn btn-copy">📋 فتح نموذج التقارير</a>
         <a href="/records" target="_blank" class="btn btn-copy">📂 صفحة السجلات</a>
         <button class="btn btn-renew" onclick="location.reload()">🔄 تحديث اللوحة</button>
@@ -536,6 +537,33 @@
       </div>
       <div id="activeNowList" style="display:flex;flex-direction:column;gap:10px">
         <div style="text-align:center;opacity:0.6">جاري التحميل...</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Bot Profile Modal -->
+  <div class="modal" id="botProfileModal">
+    <div class="modal-content" style="max-width:560px;text-align:right">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
+        <h3 style="font-size:18px;color:#38bdf8">🤖 إعدادات هوية البوت (تيليجرام)</h3>
+        <button class="btn btn-copy" onclick="document.getElementById('botProfileModal').classList.remove('show')" style="padding:6px 14px">✕ إغلاق</button>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:12px">
+        <div>
+          <label style="display:block;font-size:13px;margin-bottom:6px;opacity:0.85">اسم البوت (Name)</label>
+          <input type="text" id="botNameInput" maxlength="64" placeholder="ShetyBot" style="width:100%;padding:10px 12px;border-radius:10px;border:1px solid rgba(255,255,255,0.18);background:rgba(15,23,42,0.7);color:#fff;font-size:14px">
+        </div>
+        <div>
+          <label style="display:block;font-size:13px;margin-bottom:6px;opacity:0.85">وصف البوت (Description — ما يفعله البوت)</label>
+          <textarea id="botDescInput" rows="3" maxlength="512" style="width:100%;padding:10px 12px;border-radius:10px;border:1px solid rgba(255,255,255,0.18);background:rgba(15,23,42,0.7);color:#fff;font-size:14px;resize:vertical"></textarea>
+        </div>
+        <div>
+          <label style="display:block;font-size:13px;margin-bottom:6px;opacity:0.85">النبذة المختصرة (About — تظهر في ملف البوت)</label>
+          <textarea id="botShortDescInput" rows="2" maxlength="120" style="width:100%;padding:10px 12px;border-radius:10px;border:1px solid rgba(255,255,255,0.18);background:rgba(15,23,42,0.7);color:#fff;font-size:14px;resize:vertical"></textarea>
+        </div>
+        <div style="display:flex;gap:10px;margin-top:6px">
+          <button class="btn btn-renew" style="flex:1;justify-content:center;padding:10px" onclick="saveBotProfile()">💾 حفظ وتحديث في تيليجرام</button>
+        </div>
       </div>
     </div>
   </div>
@@ -969,6 +997,36 @@
       }
     }
 
+
+    async function openBotProfileModal() {
+      document.getElementById('botProfileModal').classList.add('show');
+      try {
+        const res = await fetch(`/api/admin/bot-profile?key=${adminKey}`);
+        const json = await res.json();
+        if (json.success && json.data) {
+          document.getElementById('botNameInput').value = json.data.name || 'ShetyBot';
+          document.getElementById('botDescInput').value = json.data.description || '';
+          document.getElementById('botShortDescInput').value = json.data.short_description || '';
+        }
+      } catch (e) { console.error(e); }
+    }
+
+    async function saveBotProfile() {
+      const fd = new FormData();
+      fd.append('name', document.getElementById('botNameInput').value.trim());
+      fd.append('description', document.getElementById('botDescInput').value.trim());
+      fd.append('short_description', document.getElementById('botShortDescInput').value.trim());
+      try {
+        const res = await fetch(`/api/admin/bot-profile?key=${adminKey}`, { method: 'POST', body: fd });
+        const json = await res.json();
+        if (json.success) {
+          alert('✅ تم تحديث اسم ووصف البوت في تيليجرام بنجاح');
+          document.getElementById('botProfileModal').classList.remove('show');
+        } else {
+          alert('خطأ: ' + (json.error || 'تعذر التحديث'));
+        }
+      } catch (e) { alert('فشل الاتصال بالخادم'); }
+    }
 
     document.addEventListener('DOMContentLoaded', () => {
       filterUserRows('all');

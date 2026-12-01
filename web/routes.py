@@ -1917,3 +1917,86 @@ async def api_admin_audit_logs(request: Request, current_user: User = Depends(ge
         raise HTTPException(403, "Access denied: Admin authorization required")
     logs = get_audit_logs_sync(limit=100)
     return JSONResponse({"success": True, "data": logs})
+
+
+_DEFAULT_BOT_NAME = "ShetyBot"
+_DEFAULT_BOT_DESC = "بوت الإجازات المرضية _ لتفعيل تواصل مع \nالإدارة:@RE_i1i\nالمشرف:@WS2030W"
+_DEFAULT_BOT_SHORT = "بوت الإجازات المرضية _ لتفعيل تواصل مع الإدارة:@RE_i1i المشرف:@WS2030W"
+
+
+@router.get("/api/admin/bot-profile")
+async def api_admin_get_bot_profile(request: Request, current_user: User = Depends(get_current_user)):
+    """Get persisted Telegram bot name, description, and short description (admin only)."""
+    if not is_admin_request(current_user, request):
+        raise HTTPException(403, "Access denied: Admin authorization required")
+    from db.database import get_bot_setting_sync
+    return JSONResponse({
+        "success": True,
+        "data": {
+            "name": get_bot_setting_sync("bot_name", _DEFAULT_BOT_NAME),
+            "description": get_bot_setting_sync("bot_description", _DEFAULT_BOT_DESC),
+            "short_description": get_bot_setting_sync("bot_short_description", _DEFAULT_BOT_SHORT),
+        },
+    })
+
+
+@router.post("/api/admin/bot-profile")
+async def api_admin_update_bot_profile(
+    request: Request,
+    name: str = Form(""),
+    description: str = Form(""),
+    short_description: str = Form(""),
+    current_user: User = Depends(get_current_user),
+):
+    """Update Telegram bot name, description, and short description (admin only)."""
+    if not is_admin_request(current_user, request):
+        raise HTTPException(403, "Access denied: Admin authorization required")
+
+    from config import BOT_TOKEN
+    from db.database import set_bot_setting_sync
+    import httpx
+
+    if not BOT_TOKEN or BOT_TOKEN == "YOUR_TELEGRAM_BOT_TOKEN_HERE":
+        return JSONResponse({"success": False, "error": "BOT_TOKEN غير مضبوط على السيرفر"}, status_code=400)
+
+    clean_name = name.strip()
+    clean_desc = description.strip()
+    clean_short = short_description.strip()
+
+    try:
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            if clean_name:
+                r = await client.post(
+                    f"https://api.telegram.org/bot{BOT_TOKEN}/setMyName",
+                    json={"name": clean_name},
+                )
+                res_j = r.json()
+                if not res_j.get("ok"):
+                    return JSONResponse({"success": False, "error": res_j.get("description", "فشل تغيير الاسم")})
+                set_bot_setting_sync("bot_name", clean_name)
+
+            if clean_desc:
+                r = await client.post(
+                    f"https://api.telegram.org/bot{BOT_TOKEN}/setMyDescription",
+                    json={"description": clean_desc},
+                )
+                res_j = r.json()
+                if not res_j.get("ok"):
+                    return JSONResponse({"success": False, "error": res_j.get("description", "فشل تغيير الوصف")})
+                set_bot_setting_sync("bot_description", clean_desc)
+
+            if clean_short:
+                r = await client.post(
+                    f"https://api.telegram.org/bot{BOT_TOKEN}/setMyShortDescription",
+                    json={"short_description": clean_short},
+                )
+                res_j = r.json()
+                if not res_j.get("ok"):
+                    return JSONResponse({"success": False, "error": res_j.get("description", "فشل تغيير النبذة المختصرة")})
+                set_bot_setting_sync("bot_short_description", clean_short)
+
+        log_audit(getattr(current_user, "id", None), "ADMIN_BOT_PROFILE", f"Updated bot profile: name={clean_name}")
+        return JSONResponse({"success": True})
+    except Exception as e:
+        logger.error(f"Error updating bot profile: {e}")
+        return JSONResponse({"success": False, "error": str(e)}, status_code=500)

@@ -177,6 +177,14 @@ def init_db_sync() -> None:
     )
     """)
 
+    cur.execute("""
+    CREATE TABLE IF NOT EXISTS bot_settings (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL,
+        updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+    )
+    """)
+
     # Safe Schema Migrations (Add missing columns if table already existed)
     alter_queries = [
         ("users", "email", "TEXT"),
@@ -1278,3 +1286,29 @@ def get_user_reports_sync(user_id: int = 0) -> list[str]:
 
 async def get_user_reports(session=None, user_id: int = 0) -> list[str]:
     return get_user_reports_sync(user_id)
+
+
+# ── Bot Profile Settings ──────────────────────────────────────────────────────
+def get_bot_setting_sync(key: str, default: str = "") -> str:
+    """Get a persisted bot setting value, returning default if not found."""
+    conn = _get_conn()
+    cur = conn.cursor()
+    cur.execute("SELECT value FROM bot_settings WHERE key = ?", (str(key),))
+    row = cur.fetchone()
+    conn.close()
+    if row and row["value"] is not None:
+        return str(row["value"])
+    return default
+
+
+def set_bot_setting_sync(key: str, value: str) -> None:
+    """Persist a bot setting value in SQLite."""
+    conn = _get_conn()
+    cur = conn.cursor()
+    cur.execute(
+        """INSERT OR REPLACE INTO bot_settings (key, value, updated_at)
+           VALUES (?, ?, CURRENT_TIMESTAMP)""",
+        (str(key), str(value)),
+    )
+    conn.commit()
+    conn.close()
